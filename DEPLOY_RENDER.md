@@ -1,5 +1,26 @@
 # Deploy on Render
 
+## Free setup with Supabase
+
+Render Free does not support persistent disks. Use Supabase Free for the database and owner login. Render's local files, including WhatsApp linked-device sessions, can disappear on restart or redeploy. Use the manual click-to-chat option if the link is lost. Free services may also sleep, so automatic reminders are not reliable while the service is asleep. Chromium can exceed the Free instance's memory limit.
+
+1. Create a Free project at [Supabase](https://supabase.com/dashboard). Disable public sign-ups in Authentication settings and keep email/password sign-in enabled.
+2. Run the three files in `supabase/migrations` in numerical order in the SQL Editor. Create and confirm the owner in Authentication → Users, then use the UUID and SQL in the README's **Connect Supabase** section to create the gym and settings.
+3. In Render create a Free Web Service with Docker, branch `main`, and an empty root directory if the Dockerfile is at the repository root. Add the environment variables below using your project's URL and publishable key. Do not use a secret or service-role key.
+
+   ```text
+   GYM_BACKEND=supabase
+   NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+   ```
+
+4. Deploy or redeploy after setting these variables so the Docker build receives the public values. Render supplies `PORT`; no disk or shell command is needed for this setup.
+5. Set the Supabase Auth Site URL to the deployed HTTPS Render URL. Sign in with the owner account created in Supabase.
+
+Render Free and Supabase Free have usage limits. Supabase may pause an inactive project. Keep backups of important gym records.
+
+## Persistent disk setup
+
 This deployment uses the local SQLite backend and a Chromium browser for the optional WhatsApp Web link. The Docker image contains Chromium. WhatsApp Web integration is unofficial and may lead to account restrictions.
 
 ## Create the service
