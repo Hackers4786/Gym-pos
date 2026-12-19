@@ -1,0 +1,14 @@
+node_modules
+.next
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+coverage
+.data/
+.wwebjs_cache/
+.wwebjs_auth/
+work/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

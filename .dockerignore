@@ -1,0 +1,12 @@
+.git
+.next
+node_modules
+.data
+.env*
+!.env.example
+.wwebjs_cache
+.wwebjs_auth
+work
+*.sqlite*
+*.tsbuildinfo
+coverage
