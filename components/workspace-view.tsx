@@ -6,10 +6,13 @@ import { balance, eligible, memberStatus, money, reminderLink, dateInZone } from
 import type { GymData, Payment } from "@/lib/types";
 import Dashboard from "./dashboard";
 import Editor from "./editor";
-import { Empty, Modal, Pill } from "./ui";
+import { Empty, Pill } from "./ui";
 import Reports from "./reports";
 import WhatsAppPanel from "./whatsapp-panel";
 import PaymentQueue from "./payment-queue";
+import PaymentReceipt from "./payment-receipt";
+import BulkReminders from "./bulk-reminders";
+import FingerprintSetup from "./fingerprint-setup";
 type Row={id:string;cells:React.ReactNode[]};
 export default function WorkspaceView({section,data,preview=false}:{section:string;data:GymData;preview?:boolean}) {
  const [editor,setEditor]=useState<{kind:string;id?:string}|null>(null);
@@ -30,7 +33,7 @@ export default function WorkspaceView({section,data,preview=false}:{section:stri
   setBusy(true);try{const r=await mutate("checkout",id);notify(r.message,r.ok);}catch{notify("Unable to check out.",false);}finally{setBusy(false);}
  }
  const titles:Record<string,[string,string,string?,string?]>={
-  members:["Members","Manage your member directory and membership profiles.","Add member","member"],
+  members:["Members","Manage members and open their full membership history.","Add member","member"],
   plans:["Membership plans","Configure pricing and membership durations.","Create plan","plan"],
   payments:["Payments","Track collections and issue payment receipts.","Record payment","payment"],
   attendance:["Attendance","Manage check-ins and review visit history.","Check in","checkin"],
@@ -41,18 +44,18 @@ export default function WorkspaceView({section,data,preview=false}:{section:stri
  };
  let headings:string[]=[],rows:Row[]=[],empty="No records found";
  const iconButton=(label:string,Icon:typeof Eye,fn:()=>void)=><button key={label} title={label} aria-label={label} className="icon-button" onClick={fn}><Icon size={16}/></button>;
- const person=(id:string)=><span className="person"><span className="initial">{memberName(id).charAt(0)}</span><strong>{memberName(id)}</strong></span>;
+ const person=(id:string)=><button className="person person-link" onClick={()=>open("profile",id)}><span className="initial">{memberName(id).charAt(0)}</span><strong>{memberName(id)}</strong></button>;
  if(section==="members") {
   headings=["Member","Phone","Plan","Status","Balance","Actions"];
-  rows=data.members.filter(m=>!m.archived_at && (m.name+" "+m.phone+" "+m.member_code).toLowerCase().includes(search.toLowerCase()) && (filter==="All"||memberStatus(m.id,data)===filter)).map(m=>{
+  rows=data.members.filter(m=>(m.name+" "+m.phone+" "+m.member_code).toLowerCase().includes(search.toLowerCase()) && (filter==="Archived"?!!m.archived_at:!m.archived_at&&(filter==="All"||memberStatus(m.id,data)===filter))).map(m=>{
    const cs=data.memberships.filter(c=>c.member_id===m.id).sort((a,b)=>b.start_date.localeCompare(a.start_date));
    const schedule=data.renewals?.find(r=>r.member_id===m.id);
    const renewal=schedule?.enabled?schedule:undefined;
    const nextBilling=cs.filter(c=>c.start_date>data.today).sort((a,b)=>a.start_date.localeCompare(b.start_date))[0]?.start_date??renewal?.next_date;
-   return {id:m.id,cells:[person(m.id),m.phone,<span key="p">{data.plans.find(p=>p.id===cs[0]?.plan_id)?.name??"—"}{renewal&&<small className="block">Next billing {nextBilling}</small>}{schedule?.paused_reason&&<small className="block">{schedule.paused_reason}</small>}</span>,<Pill key="s" value={memberStatus(m.id,data)}/>,cash(cs.reduce((s,c)=>s+balance(c,data),0)),
-   <div className="row-actions" key="a">{iconButton("View profile",Eye,()=>open("profile",m.id))}{iconButton("Edit member",Pencil,()=>open("member",m.id))}{iconButton("Assign or renew",UserRoundPlus,()=>open("membership",m.id))}
+   return {id:m.id,cells:[person(m.id),m.phone,<span key="p">{data.plans.find(p=>p.id===cs[0]?.plan_id)?.name??"—"}{renewal&&<small className="block">Next billing {nextBilling}</small>}{schedule?.paused_reason&&<small className="block">{schedule.paused_reason}</small>}</span>,<Pill key="s" value={m.archived_at?"Archived":memberStatus(m.id,data)}/>,cash(cs.reduce((s,c)=>s+balance(c,data),0)),
+   <div className="row-actions" key="a">{iconButton("View full history",Eye,()=>open("profile",m.id))}{!m.archived_at&&<>{iconButton("Edit member",Pencil,()=>open("member",m.id))}{iconButton("Assign or renew",UserRoundPlus,()=>open("membership",m.id))}
     {renewal&&<button className="secondary small" onClick={()=>open("stopRenewal",m.id)}>Stop renewal</button>}
-    {iconButton("Delete member",Trash2,()=>open("archive",m.id))}</div>]};
+    {iconButton("Archive member",Trash2,()=>open("archive",m.id))}</>}</div>]};
   });
  } else if(section==="plans") {
   headings=["Plan","Duration","Price","Status","Actions"];
@@ -84,16 +87,18 @@ export default function WorkspaceView({section,data,preview=false}:{section:stri
  {section==="reports"?<Reports data={data}/>:section==="settings"?<div className="panel"><div className="panel-head"><h2>Workspace details</h2></div><div className="detail-grid"><div><small>Gym name</small><strong>{data.gym.name}</strong></div><div><small>Currency</small><strong>{data.gym.currency}</strong></div><div><small>Time zone</small><strong>{data.gym.timezone}</strong></div><div><small>Gym ID</small><strong>{data.gym.id}</strong></div></div></div>:<>
  {section==="reminders"&&<><WhatsAppPanel data={data} preview={preview}/><div className="notice"><strong>Manual click-to-chat option</strong><p>Open WhatsApp, press Send there, then confirm sent here. This app cannot verify delivery for click-to-chat messages.</p></div></>}
  {section==="payments"&&<><PaymentQueue data={data} open={open} preview={preview}/><h2 className="history-heading">Payment history and receipts</h2></>}
+ {section==="attendance"&&!preview&&<FingerprintSetup/>}
  <div className="panel table-panel"><div className="table-toolbar"><div className="search"><Search size={18}/><input placeholder="Search records…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
- {section==="members"&&<select value={filter} onChange={e=>setFilter(e.target.value)}>{["All","Active","Expired","Pending"].map(v=><option key={v}>{v}</option>)}</select>}
+ {section==="members"&&<select value={filter} onChange={e=>setFilter(e.target.value)}>{["All","Active","Expired","Pending","Archived"].map(v=><option key={v}>{v}</option>)}</select>}
  {section==="attendance"&&<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="All">History</option><option value="Today">Today</option></select>}
  <span className="record-count">{rows.length} records</span></div>
- {rows.length?<div className="table-scroll"><table><thead><tr>{headings.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id}>{r.cells.map((c,i)=><td key={i}>{c}</td>)}</tr>)}</tbody></table></div>:<Empty title={empty} text={section==="reminders"?"No eligible unpaid cycles are waiting for a reminder.":"Add a record or adjust your search to get started."}/>}</div>
+ {rows.length?<div className="table-scroll"><table><thead><tr>{headings.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.id}>{r.cells.map((c,i)=><td key={i}>{c}</td>)}</tr>)}</tbody></table></div>:<Empty title={empty} text={section==="reminders"?"No eligible unpaid cycles are waiting for a reminder.":"Add a record or adjust your search to get started."}/>}
+ {section==="reminders"&&<BulkReminders data={data} preview={preview}/>}</div>
  {section==="reminders"&&<div className="panel history-panel"><div className="panel-head"><h2>Reminder history</h2></div>
  {data.reminders.length?data.reminders.map(r=>{const c=cycle(r.membership_id);return <div className="list-row" key={r.id}><div className="row-grow"><strong>{c?memberName(c.member_id):"Member"}</strong><small>{c?.start_date}</small></div><span>{new Date(r.sent_at).toLocaleString("en-US",{timeZone:data.gym.timezone})}</span><Pill value="Confirmed"/><button className="secondary small" onClick={()=>open("undoReminder",r.id)}>Undo</button></div>;}):<Empty title="No confirmed reminders" text="Owner-confirmed sends appear here."/>}</div>}
  </>}</>}
- {editor&&<Editor key={editor.kind+(editor.id??"")} kind={editor.kind} record={editor.id} data={data} close={()=>setEditor(null)} done={notify}/>}
- {receipt&&<Modal title="Payment receipt" onClose={()=>setReceipt(null)}><div className="print-area receipt"><div className="eyebrow">PAYMENT RECEIPT</div><h2>{data.gym.name}</h2><p>Receipt {receipt.id}</p><div className="detail-grid"><div><small>Member</small><strong>{memberName(cycle(receipt.membership_id)?.member_id??"")}</strong></div><div><small>Paid on</small><strong>{receipt.paid_on}</strong></div><div><small>Amount</small><strong>{cash(receipt.amount)}</strong></div><div><small>Method</small><strong>{receipt.method}</strong></div><div><small>Billing period</small><strong>{cycle(receipt.membership_id)?.start_date} – {cycle(receipt.membership_id)?.end_date}</strong></div><div><small>Reference</small><strong>{receipt.reference??"—"}</strong></div></div></div><div className="modal-actions"><button className="primary" onClick={()=>window.print()}><Printer size={16}/> Print receipt</button></div></Modal>}
+ {editor&&<Editor key={editor.kind+(editor.id??"")} kind={editor.kind} record={editor.id} data={data} close={()=>setEditor(null)} done={notify} onReceipt={setReceipt}/>}
+ {receipt&&<PaymentReceipt payment={receipt} data={data} close={()=>setReceipt(null)}/>}
  {toast&&<div role="status" className={"toast "+(toast.ok?"success":"failure")}>{toast.message}</div>}
  </>;
 }

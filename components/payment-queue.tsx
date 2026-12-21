@@ -2,10 +2,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { balance, money, paymentQueue, paymentStage, normalizePhone } from "@/lib/domain";
+import { balance, isDemoWhatsAppNumber, money, paymentQueue, paymentStage, normalizePhone } from "@/lib/domain";
 import { whatsappDailySend } from "@/lib/whatsapp-actions";
 import type { GymData } from "@/lib/types";
 import { Pill, Empty } from "./ui";
+import BulkReminders from "./bulk-reminders";
 
 export default function PaymentQueue({data,open,preview=false}:{data:GymData;open:(kind:string,id:string)=>void;preview?:boolean}) {
  const router=useRouter();
@@ -43,7 +44,8 @@ export default function PaymentQueue({data,open,preview=false}:{data:GymData;ope
     <td><div className="row-actions">{stage!=="Paid"&&<>
      <button className="secondary small" onClick={()=>open("cashPayment",c.id)}>Receive cash</button>
      <button className="secondary small" onClick={()=>open("onlinePayment",c.id)}>Verify online</button>
-     {m?.whatsapp_consent&&m.whatsapp&&normalizePhone(m.whatsapp)&&<button className="secondary small" disabled={!!busy} onClick={()=>void remind(c.id,m.name)}>{busy===c.id?"Sending…":"Send reminder"}</button>}
+     {m?.whatsapp_consent&&m.whatsapp&&normalizePhone(m.whatsapp)&&!isDemoWhatsAppNumber(m.whatsapp)&&<button className="secondary small" disabled={!!busy} onClick={()=>void remind(c.id,m.name)}>{busy===c.id?"Sending…":"Send reminder"}</button>}
     </>}</div></td></tr>;})}</tbody></table></div>:<Empty title="No payments in this view" text="Change the filter or add a recurring membership."/>}
+  <BulkReminders data={data} preview={preview}/>
  </div>;
 }

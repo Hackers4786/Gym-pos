@@ -10,9 +10,11 @@ function log(event:string,error?:unknown) {
  // Never log message bodies, phone numbers, QR codes or session credentials.
  const e=error instanceof Error?error:null;
  const frames=e?.stack?.split("\n").filter(s=>/^\s+at /.test(s)).slice(0,5)??[];
- try{appendFileSync(logPath,JSON.stringify({time:new Date().toISOString(),pid:process.pid,event,error:e?.name??null,frames})+"\n",{mode:0o600});}catch{}
+ const code=e&&"code" in e&&typeof e.code==="string"&&/^[A-Z0-9_]+$/.test(e.code)?e.code:null;
+ const message=e?.message?.replace(/https?:\/\/\S+/g,"[url]").replace(/\b\d{7,15}\b/g,"[number]").slice(0,320)??null;
+ try{appendFileSync(logPath,JSON.stringify({time:new Date().toISOString(),pid:process.pid,event,error:e?.name??null,code,message,frames})+"\n",{mode:0o600});}catch{}
 }
-wa.setWaTrace(event=>log(event));
+wa.setWaTrace((event,error)=>log(event,error));
 process.on("uncaughtException",e=>{log("uncaughtException",e);process.exit(1);});
 process.on("unhandledRejection",e=>{
  // WhatsApp Web can fail to remove a locked LocalAuth folder after logout on Windows.
@@ -20,7 +22,8 @@ process.on("unhandledRejection",e=>{
  if(e instanceof Error&&e.stack?.includes("LocalAuth.logout")&&e.stack.includes("whatsapp-web.js")) {
   log("localAuthCleanupFailed",e);return;
  }
- log("unhandledRejection",e);process.exit(1);
+ log("unhandledRejection",e);
+ wa.markWaWorkerFault();
 });
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 let maintenance:ReturnType<typeof setInterval>|undefined;
@@ -75,7 +78,7 @@ const server=createServer(async(req,res)=>{
 });
 server.on("error",e=>{log("serverError",e);process.exit(1);});
 server.listen(port,"127.0.0.1",()=>{
- log("started");wa.restoreSavedLinks();
+ log("started");wa.recoverInterruptedOutbox();wa.restoreSavedLinks();
  maintenance=setInterval(()=>{try{wa.maintainSavedWa();}catch{log("maintenanceFailed");}},10000);
  maintenance.unref();
 });

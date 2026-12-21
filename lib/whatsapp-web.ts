@@ -13,6 +13,7 @@ const state=globalThis as typeof globalThis & {pulseWhatsApp?:Map<string,Entry>;
 const sessions=state.pulseWhatsApp??=new Map<string,Entry>();
 const validGym=(gym:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(gym);
 const authRoot=()=>resolve(process.env.GYM_WHATSAPP_DATA_PATH||".data/whatsapp");
+const sessionRoot=()=>resolve(process.env.GYM_WHATSAPP_SESSION_PATH||resolve(authRoot(),"sessions"));
 function flagPath(gym:string,suffix:string) {return resolve(authRoot(),"links",gym+suffix);}
 function unlinkFlag(gym:string,suffix:string) {
  try{unlinkSync(flagPath(gym,suffix));}catch{}
@@ -29,13 +30,14 @@ function disableRestore(gym:string) {
 }
 function canRestore(gym:string) {
  if(!validGym(gym)||existsSync(flagPath(gym,".disabled")))return false;
- const profile=resolve(authRoot(),"sessions","session-"+gym);
+ const profile=resolve(sessionRoot(),"session-"+gym);
  if(!existsSync(profile))return false;
  if(existsSync(flagPath(gym,".linked")))return true;
  // Migrate sessions linked before the persistent-link flag was introduced.
  return !!store().prepare("SELECT 1 FROM outbox WHERE gym_id=? AND status IN ('accepted','sent','delivered','read') LIMIT 1").get(gym);
 }
 const retries=new Map<string,{at:number;delay:number;running:boolean}>();
+type WaTrace=(event:string,error?:unknown)=>void;
 export function ensureSavedWa(gym:string) {
  if(!sessions.has(gym)&&canRestore(gym)) {
   trace("restoreSaved");startWa(gym);
@@ -57,6 +59,19 @@ export function maintainSavedWa() {
   void reconnectWa(gym).catch(()=>trace("restoreRetryFailed")).finally(()=>{retry.running=false;});
  }
 }
+export function markWaWorkerFault() {
+ for(const s of sessions.values()) {
+  if(s.phase==="connected"||s.phase==="connecting"||s.phase==="qr") {
+   s.phase="disconnected";s.qr=null;s.qrAt=null;s.number=null;
+   s.message="WhatsApp worker was interrupted. Check the outbox before retrying.";
+  }
+ }
+}
+export function recoverInterruptedOutbox() {
+ const now=new Date().toISOString();
+ return store().prepare("UPDATE outbox SET status='unknown',failure_detail=?,updated_at=? WHERE status='sending'")
+  .run("The WhatsApp worker restarted during a send. Check WhatsApp before retrying.",now);
+}
 export function restoreSavedLinks() {
  try {
   for(const name of readdirSync(resolve(authRoot(),"links"))) {
@@ -64,13 +79,13 @@ export function restoreSavedLinks() {
   }
  } catch { /* No saved links yet. */ }
  try {
-  for(const name of readdirSync(resolve(authRoot(),"sessions"))) {
+  for(const name of readdirSync(sessionRoot())) {
    if(name.startsWith("session-"))ensureSavedWa(name.slice(8));
   }
  } catch { /* No legacy profiles yet. */ }
 }
-let trace=(event:string)=>{};
-export function setWaTrace(fn:(event:string)=>void) {trace=fn;}
+let trace:WaTrace=()=>{};
+export function setWaTrace(fn:WaTrace) {trace=fn;}
 function store() {
  if(state.pulseWaDb) {ensureColumns(state.pulseWaDb);return state.pulseWaDb;}
  const dir=resolve(process.env.GYM_WHATSAPP_DATA_PATH||".data/whatsapp");
@@ -86,10 +101,25 @@ function ensureColumns(db:DatabaseSync) {
 }
 function browserPath() {
  const candidates=[process.env.GYM_BROWSER_PATH,process.env.GYM_CHROME_PATH,
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"];
  return candidates.find((p):p is string=>!!p&&existsSync(p));
+}
+async function closeClient(client:Client) {
+ const process=client.pupBrowser?.process();
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ const bounded=new Promise<void>(resolveClose=>{
+  timer=setTimeout(()=>{
+   if(process&&process.exitCode===null&&process.signalCode===null)try{process.kill();}catch{}
+   resolveClose();
+  },5000);
+  timer.unref();
+ });
+ try{await Promise.race([client.destroy(),bounded]);}
+ catch{if(process&&process.exitCode===null&&process.signalCode===null)try{process.kill();}catch{}}
+ finally{if(timer)clearTimeout(timer);}
 }
 export function waStatus(gym:string) {
  const s=sessions.get(gym);
@@ -111,16 +141,16 @@ export function startWa(gym:string) {
  const dir=resolve(process.env.GYM_WHATSAPP_DATA_PATH||".data/whatsapp");
  mkdirSync(dir,{recursive:true,mode:0o700});
  const browserArgs=process.env.GYM_BROWSER_NO_SANDBOX==="1"?["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage"]:[];
- const client=new WhatsApp.Client({authStrategy:new WhatsApp.LocalAuth({clientId:gym,dataPath:resolve(dir,"sessions")}),
-  puppeteer:{headless:true,executablePath,args:browserArgs}});
+ const client=new WhatsApp.Client({authStrategy:new WhatsApp.LocalAuth({clientId:gym,dataPath:sessionRoot()}),
+  puppeteer:{headless:true,executablePath,args:browserArgs},authTimeoutMs:90000});
  const s:Entry={client,phase:"connecting",qr:null,qrAt:null,number:null,message:"Starting WhatsApp Web…",busy:false};
  sessions.set(gym,s);
  const startupTimer=setTimeout(()=>{
   if(sessions.get(gym)!==s||s.phase!=="connecting")return;
   trace("startupTimeout");
   s.phase="error";s.message="Session restoration timed out. Reset the connection and scan again if needed.";
-  void client.destroy().catch(()=>{});
- },90000);
+  void closeClient(client);
+ },150000);
  startupTimer.unref();
  let readyTimer:ReturnType<typeof setTimeout>|undefined;
  const clearTimers=()=>{clearTimeout(startupTimer);if(readyTimer)clearTimeout(readyTimer);};
@@ -143,7 +173,7 @@ export function startWa(gym:string) {
    if(sessions.get(gym)!==s||s.phase!=="connecting")return;
    trace("readyTimeout");s.phase="error";
    s.message="WhatsApp authenticated but did not finish loading. Reconnect or start a fresh QR.";
-   void client.destroy().catch(()=>{});
+   void closeClient(client);
   },180000);
   readyTimer.unref();
  });
@@ -159,7 +189,7 @@ export function startWa(gym:string) {
   });
  });
  client.on("auth_failure",()=>{clearTimers();trace("authFailure");if(sessions.get(gym)!==s)return;disableRestore(gym);s.phase="error";s.qr=null;s.message="Authentication failed. Start a fresh QR link.";});
- client.on("disconnected",reason=>{clearTimers();trace("disconnected");if(sessions.get(gym)!==s)return;
+ client.on("disconnected",reason=>{clearTimers();trace("disconnected",new Error(String(reason)));if(sessions.get(gym)!==s)return;
   if(["LOGOUT","UNPAIRED","UNPAIRED_IDLE"].includes(String(reason)))disableRestore(gym);
   s.phase="disconnected";s.qr=null;s.number=null;s.message=canRestore(gym)?"Restoring the saved WhatsApp link…":"WhatsApp disconnected. Link again if needed.";
  });
@@ -170,11 +200,12 @@ export function startWa(gym:string) {
   }
  });
  void client.initialize().then(()=>{
-  if(sessions.get(gym)!==s)void client.destroy().catch(()=>{});
- }).catch(()=>{
-  clearTimers();trace("initializeFailed");
+  if(sessions.get(gym)!==s)void closeClient(client);
+ }).catch(e=>{
+  clearTimers();trace("initializeFailed",e);
   if(sessions.get(gym)!==s)return;
   s.phase="error";s.qr=null;s.message="WhatsApp Web failed to start. Check Chrome and network access.";
+  void closeClient(client);
  });
  return waStatus(gym);
 }
@@ -183,7 +214,7 @@ export async function stopWa(gym:string) {
  if(!s)return waStatus(gym);
  if(s.busy)throw new Error("A message is being sent. Try again shortly.");
  sessions.delete(gym);
- try{await s.client.destroy();}catch{try{await s.client.pupBrowser?.close();}catch{}}
+ await closeClient(s.client);
  return waStatus(gym);
 }
 export async function logoutWa(gym:string) {
@@ -198,9 +229,9 @@ export async function logoutWa(gym:string) {
   if(s.phase==="connected") {
    try{await s.client.logout();remoteUnlinked=true;}catch{}
   }
-  try{await s.client.destroy();}catch{try{await s.client.pupBrowser?.close();}catch{}}
+  await closeClient(s.client);
  }
- const base=resolve(authRoot(),"sessions");
+ const base=sessionRoot();
  const target=resolve(base,"session-"+gym);
  if(dirname(target)!==base)throw new Error("Invalid session path.");
  await rm(target,{recursive:true,force:true,maxRetries:5});
@@ -212,8 +243,7 @@ export async function reconnectWa(gym:string) {
  if(s) {
   s.busy=true;
   try {
-   try{await s.client.destroy();}
-   catch{try{await s.client.pupBrowser?.close();}catch{}}
+   await closeClient(s.client);
    sessions.delete(gym);
   } finally {s.busy=false;}
  }
@@ -228,7 +258,7 @@ export async function releaseAllWa() {
  for(const [gym,s] of sessions) {
   if(s.busy)throw new Error("A WhatsApp message is being sent. Try again shortly.");
   sessions.delete(gym);
-  try{await s.client.destroy();}catch{try{await s.client.pupBrowser?.close();}catch{}}
+  await closeClient(s.client);
  }
 }
 export async function forgetWa(gym:string) {
@@ -238,7 +268,7 @@ export async function forgetWa(gym:string) {
  if(s?.busy)throw new Error("A message is being sent. Try again shortly.");
  disableRestore(gym);
  retries.delete(gym);
- const base=resolve(process.env.GYM_WHATSAPP_DATA_PATH||".data/whatsapp","sessions");
+ const base=sessionRoot();
  const target=resolve(base,"session-"+gym);
  if(dirname(target)!==base)throw new Error("Invalid session path.");
  await stopWa(gym);
@@ -266,7 +296,7 @@ function frameClosed(e:unknown) {
 async function recoverBeforeSend(gym:string,old:Entry) {
  if(sessions.get(gym)!==old)throw new Error("WhatsApp session changed.");
  trace("lookupFrameRecovery");
- try{await old.client.destroy();}catch{try{await old.client.pupBrowser?.close();}catch{}}
+ await closeClient(old.client);
  sessions.delete(gym);
  startWa(gym);
  const next=sessions.get(gym);
@@ -312,10 +342,14 @@ export async function sendWa(gym:string,cycle:string,phone:string,text:string) {
   }
   if(!recipient?._serialized) {
    const detail="WhatsApp could not resolve this number. Check the country code and registration.";
-   fail("failed",detail);return {ok:false,message:detail};
+   fail("failed",detail);return {ok:false,code:"recipient_not_found",message:detail};
   }
   try {
-  const msg=await s.client.sendMessage(recipient._serialized,text,{sendSeen:false});
+  let sendTimer:ReturnType<typeof setTimeout>|undefined;
+  const msg=await Promise.race([
+   s.client.sendMessage(recipient._serialized,text,{sendSeen:false}),
+   new Promise<never>((_,reject)=>{sendTimer=setTimeout(()=>reject(new Error("WhatsApp send timed out")),90000);}),
+  ]).finally(()=>{if(sendTimer)clearTimeout(sendTimer);});
   if(!msg)throw new Error("No message response");
   const status=msg.ack>=3?"read":msg.ack===2?"delivered":msg.ack===1?"sent":"accepted";
   db.prepare("UPDATE outbox SET status=?,message_id=?,updated_at=? WHERE id=?").run(status,msg.id._serialized,new Date().toISOString(),id);
@@ -324,6 +358,8 @@ export async function sendWa(gym:string,cycle:string,phone:string,text:string) {
    // A send may have reached WhatsApp. Leave the attempt unknown for manual review.
    if(frameClosed(e)&&sessions.get(gym)===s) {
     s.phase="error";s.message="The linked browser stopped responding. Check the outbox before reconnecting.";
+   } else if(/timeout|timed out/i.test(String(e))&&sessions.get(gym)===s) {
+    s.phase="error";s.message="WhatsApp send timed out. Check WhatsApp and the outbox before retrying.";
    }
    const detail="Send status is unknown. Check WhatsApp before retrying. "+safeWaError(e);
    fail("unknown",detail);return {ok:false,message:detail};

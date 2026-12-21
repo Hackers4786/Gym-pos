@@ -1,7 +1,7 @@
 "use server";
 import { z } from "zod";
 import { workspaceOwner, loadData } from "./data";
-import { eligible, autoReminderEligible, feeReminderText, normalizePhone, balance, shiftDay, dateInZone } from "./domain";
+import { eligible, autoReminderEligible, feeReminderText, isDemoWhatsAppNumber, normalizePhone, balance, shiftDay, dateInZone } from "./domain";
 import { startWa, stopWa, logoutWa, reconnectWa, refreshQrWa, forgetWa, sendWa, waStatus, clearWaAttempt, waAttempt, probeWa } from "./whatsapp-bridge";
 import { revalidatePath } from "next/cache";
 import { mutate } from "./actions";
@@ -44,7 +44,7 @@ export async function whatsappFreshQr() {
  const {gym}=await workspaceOwner();
  try {
   await forgetWa(gym.id);
-  return {ok:true,state:await startWa(gym.id),message:"Scan the new QR in WhatsApp Linked devices."};
+  return {ok:true,state:await startWa(gym.id),message:"WhatsApp Web is starting. Keep this page open. The QR will appear when it is ready."};
  } catch(e) {return {ok:false,state:null,message:e instanceof Error?e.message:"Could not start a fresh QR."};}
 }
 export async function whatsappSend(cycle:string,text:string) {
@@ -62,12 +62,12 @@ export async function whatsappDailySend(cycle:string) {
  const phone=m?.whatsapp&&normalizePhone(m.whatsapp);
  if(!c||!m||!m.whatsapp_consent||!phone||balance(c,data)<=0||c.start_date>shiftDay(data.today,3))
   return {ok:false,message:"This payment is not eligible for a reminder."};
- if(/^120255501\d{2}$/.test(phone))return {ok:false,message:"Demo numbers cannot receive reminders."};
+ if(isDemoWhatsAppNumber(phone))return {ok:false,message:"Demo numbers cannot receive reminders."};
  try {
   const status=await waStatus(gym.id);
   if(status.phase!=="connected")return {ok:false,message:"Connect WhatsApp in WhatsApp reminders first."};
   if(data.reminders.some(r=>r.membership_id===c.id&&dateInZone(new Date(r.sent_at),data.gym.timezone)===data.today)||
-    status.outbox.some(o=>o.cycle_id===c.id&&dateInZone(new Date(o.created_at),data.gym.timezone)===data.today))
+    status.outbox.some(o=>(o.cycle_id===c.id||o.cycle_id.startsWith("daily:"+c.id+":"))&&dateInZone(new Date(o.created_at),data.gym.timezone)===data.today))
    return {ok:false,message:"A reminder was already recorded today."};
   const result=await sendWa(gym.id,"daily:"+c.id+":"+data.today,phone,feeReminderText(c,data));
   if(result.ok&&!data.reminders.some(r=>r.membership_id===c.id)) {

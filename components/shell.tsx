@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Activity, LayoutDashboard, Users, Layers3, CreditCard, ClipboardCheck, MessageCircle, Wallet, ChartNoAxesCombined, Settings, LogOut, Menu, X, ChevronDown, Dumbbell } from "lucide-react";
 import { logout } from "@/lib/actions";
+import { COMPANY_NAME } from "@/lib/branding";
 const nav=[
  ["Dashboard","dashboard",LayoutDashboard],["Members","members",Users],["Membership Plans","plans",Layers3],
  ["Payments","payments",CreditCard],["Attendance","attendance",ClipboardCheck],["WhatsApp Reminders","reminders",MessageCircle],
@@ -19,11 +20,12 @@ export default function Shell({children,gymName,email,preview=false}:{children:R
  <div className="sidebar-label">WORKSPACE</div>
  <nav>{nav.map(([label,slug,Icon])=><Link key={slug} href={(preview?"/preview/":"/")+slug} onClick={()=>setOpen(false)} className={"nav-item "+(path.endsWith("/"+slug)?"selected":"")}><Icon size={19} strokeWidth={1.8}/><span>{label}</span></Link>)}</nav>
  <div className="sidebar-bottom"><div className="workspace-badge"><div className="badge-icon"><Activity size={19}/></div><div><strong>{gymName}</strong><span>Owner workspace</span></div></div>
- {preview?<Link className="logout" href="/login"><LogOut size={17}/> Owner sign in</Link>:<form action={logout}><button className="logout"><LogOut size={17}/> Log out</button></form>}</div>
+ {preview?<Link className="logout" href="/login"><LogOut size={17}/> Owner sign in</Link>:<form action={logout}><button className="logout"><LogOut size={17}/> Log out</button></form>}
+ <div className="sidebar-company"><small>POWERED BY</small><strong>{COMPANY_NAME}</strong></div></div>
  </aside>
  <div className="main-area"><header className="topbar"><div className="crumb"><button className="menu-toggle" onClick={()=>setOpen(true)} aria-label="Open menu"><Menu size={21}/></button><span className="crumb-gym">{gymName}</span><span className="crumb-divider">/</span><strong>{current}</strong></div>
  <div className="account-wrap">{preview?<span className="preview-badge">● Local demo preview</span>:<button className="account" onClick={()=>setAccount(!account)} aria-expanded={account}><span className="avatar">O</span><span className="account-text"><strong>Gym Owner</strong><small>Administrator</small></span><ChevronDown size={15}/></button>}
  {account&&<div className="account-menu"><small>{email}</small><form action={logout}><button><LogOut size={15}/> Log out</button></form></div>}</div></header>
- <main className="content">{children}</main><footer className="footer">{gymName} Workspace <span>Gym operations</span></footer></div></div>;
+ <main className="content">{children}</main><footer className="footer">{gymName} Workspace <span>Powered by {COMPANY_NAME}</span></footer></div></div>;
 }
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { supabase, configured } from "./supabase/server";
-import { ownerContext } from "./data";
+import { ownerContext, loadData, workspaceOwner } from "./data";
 import { id, member, plan, expense, membership, payment, settings, assignment } from "./validation";
 import type { Result } from "./types";
 import { localEnabled } from "./backend-mode";
@@ -29,6 +29,19 @@ export async function login(_prev:Result,form:FormData):Promise<Result> {
 export async function logout() {
  if(localEnabled()){await clearLocalSession();redirect("/login");}
  const client=await supabase(); await client.auth.signOut(); redirect("/login");
+}
+export async function paymentReceipt(request:string) {
+ const parsed=id.safeParse(request);
+ if(!parsed.success)return null;
+ const data=await loadData();
+ return data.payments.find(p=>p.request_id===parsed.data)??null;
+}
+export async function fingerprintSetupStatus() {
+ const {gym}=await workspaceOwner();
+ const configured=process.env.GYM_FINGERPRINT_GYM_ID===gym.id&&
+  (process.env.GYM_FINGERPRINT_SECRET?.length??0)>=32&&
+  (localEnabled()||!!process.env.SUPABASE_SERVICE_ROLE_KEY);
+ return {configured};
 }
 const cleanError=(e:{message?:string})=>{
  const m=e.message||"";

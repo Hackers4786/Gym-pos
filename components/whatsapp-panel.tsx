@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MessageCircle, Send, Unplug } from "lucide-react";
-import { whatsappStatus, whatsappConnect, whatsappDisconnect, whatsappCancel, whatsappReconnect, whatsappRefreshQr, whatsappForget, whatsappFreshQr, whatsappSend, whatsappAutoSend, whatsappChat, whatsappClear, whatsappInspect } from "@/lib/whatsapp-actions";
-import { balance, eligible, autoReminderEligible, feeReminderText, money, normalizePhone } from "@/lib/domain";
+import { whatsappStatus, whatsappConnect, whatsappDisconnect, whatsappCancel, whatsappReconnect, whatsappRefreshQr, whatsappFreshQr, whatsappSend, whatsappAutoSend, whatsappChat, whatsappClear, whatsappInspect } from "@/lib/whatsapp-actions";
+import { balance, eligible, autoReminderEligible, feeReminderText, isDemoWhatsAppNumber, money, normalizePhone } from "@/lib/domain";
 import type { GymData } from "@/lib/types";
 type State=Awaited<ReturnType<typeof whatsappStatus>>;
 export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview?:boolean}) {
@@ -81,7 +81,7 @@ export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview
  },[preview,state?.phase,state?.qrAgeMs]);
  const outbox=state?.outbox??[];
  const cycles=data.memberships.filter(c=>eligible(c,data)&&!outbox.some(o=>o.cycle_id===c.id));
- const members=data.members.filter(m=>!m.archived_at&&m.whatsapp_consent&&m.whatsapp&&normalizePhone(m.whatsapp));
+ const members=data.members.filter(m=>!m.archived_at&&m.whatsapp_consent&&m.whatsapp&&normalizePhone(m.whatsapp)&&!isDemoWhatsAppNumber(m.whatsapp));
  const connected=state?.phase==="connected";
  const validSelection=mode==="fee"?cycles.some(c=>c.id===selected):members.some(m=>m.id===selected);
  function choose(id:string) {
@@ -116,14 +116,11 @@ export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview
   try{const r=await whatsappRefreshQr();if(r.state)setState(r.state);setNotice(r.message);}
   catch{setNotice("Could not refresh QR.");}finally{setBusy(false);}
  }
- async function forget() {
-  if(!window.confirm("Remove the saved local WhatsApp session? You will need to scan a new QR. Remove the old linked device in WhatsApp if it remains listed."))return;
-  setBusy(true);
-  try{const r=await whatsappForget();if(r.state)setState(r.state);setNotice(r.message);}
-  catch{setNotice("Session reset failed.");}finally{setBusy(false);}
- }
  async function resetAndScan() {
-  if(!window.confirm("Remove the saved local WhatsApp session and start a new QR link? You may need to remove the old linked device on your phone."))return;
+  const prompt=state?.linked
+   ?"Replace the saved WhatsApp login with a fresh QR? The current saved session will stop being used."
+   :"Start a fresh WhatsApp QR link? Keep this page open until it says WhatsApp connected.";
+  if(!window.confirm(prompt))return;
   setBusy(true);
   try{const r=await whatsappFreshQr();if(r.state)setState(r.state);setNotice(r.message);}
   catch{setNotice("Could not start a fresh QR.");}finally{setBusy(false);}
@@ -154,6 +151,7 @@ export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview
  <div className="panel-head"><div><div className="eyebrow">LINKED DEVICE</div><h2>WhatsApp connection</h2></div><MessageCircle size={21} className="subtle"/></div>
  {preview?<p className="muted">Connection is available in the owner workspace.</p>:<>
  <p className="muted">This uses an unofficial WhatsApp Web integration. WhatsApp may restrict the account. Link only an account you own.</p>
+ <p className="muted">After this page shows Connected, the saved link stays on this PC across POS restarts. Use Log out WhatsApp only when you want to remove it.</p>
  {connected?<div className="connection-line"><span className="pill active">Connected {state?.number&&"· +"+state.number}</span><button className="secondary small" disabled={busy} onClick={disconnect}><Unplug size={15}/> Log out WhatsApp</button></div>:
  state?.phase==="qr"?<div className="qr-block">
  {state.qr&&state.qrAgeMs!==null&&state.qrAgeMs<25000?<img src={state.qr} alt="WhatsApp linked device QR code" width={300} height={300}/>:<p>Refreshing the QR code…</p>}
@@ -161,7 +159,7 @@ export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview
  <div className="connection-line"><button className="secondary" disabled={busy} onClick={freshQr}>Generate new QR</button><button className="secondary" disabled={busy} onClick={cancelConnection}>Cancel connection</button></div></div>:
  state?.phase==="connecting"?<div className="connection-line"><span>{state.linked?"Restoring saved WhatsApp link…":"Starting WhatsApp Web…"}</span><button className="secondary small" disabled={busy} onClick={state.linked?disconnect:cancelConnection}>{state.linked?"Log out WhatsApp":"Cancel"}</button></div>:
  <div className="stack connect-controls">
- {state?.phase==="error"||state?.phase==="disconnected"?<><p className="notice">{state.linked?"Saved link will reconnect automatically. "+state.message:state.message}</p><button className="secondary" disabled={busy} onClick={reconnect}>Reconnect saved session</button><button className="secondary" disabled={busy} onClick={resetAndScan}>Start fresh QR</button>{state.linked?<button className="secondary" disabled={busy} onClick={disconnect}>Log out WhatsApp</button>:<button className="secondary" disabled={busy} onClick={forget}>Forget saved session</button>}</>:<>
+ {state?.phase==="error"||state?.phase==="disconnected"?<><p className="notice">{state.linked?"Saved login is kept and will reconnect automatically. "+state.message:"No saved WhatsApp login is active. Scan a new QR and keep this page open until it says Connected. "+state.message}</p>{state.linked&&<button className="secondary" disabled={busy} onClick={reconnect}>Reconnect saved session</button>}<button className="secondary" disabled={busy} onClick={resetAndScan}>Start fresh QR</button>{state.linked&&<button className="secondary" disabled={busy} onClick={disconnect}>Log out WhatsApp</button>}</>:<>
  <label className="check"><input type="checkbox" checked={risk} onChange={e=>setRisk(e.target.checked)}/> I understand the unofficial connection may put my account at risk.</label>
  <button className="primary" disabled={!risk||busy} onClick={connect}>Connect WhatsApp with QR</button></>}
  </div>}

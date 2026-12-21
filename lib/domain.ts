@@ -30,6 +30,11 @@ export function normalizePhone(input:string):string|null {
  const cleaned=input.trim().replace(/[\s().-]/g,"").replace(/^\+/,"").replace(/^00/,"");
  return /^[1-9]\d{7,14}$/.test(cleaned) ? cleaned : null;
 }
+export function isDemoWhatsAppNumber(input:string|null|undefined):boolean {
+ const phone=input?normalizePhone(input):null;
+ // Match the intended 555-0100–0199 test range and older seed values with an extra digit.
+ return !!phone && (/^120255501\d{2}$/.test(phone)||/^1202555011\d{2}$/.test(phone));
+}
 export function balance(c:Membership, data:Pick<GymData,"payments">) {
  return Math.max(0,Math.round((Number(c.fee)-Number(c.discount)-data.payments.filter(p=>p.membership_id===c.id).reduce((s,p)=>s+Number(p.amount),0))*100)/100);
 }
@@ -44,13 +49,10 @@ export function money(amount:number,currency:string) {
 }
 export function eligible(c:Membership,data:GymData) {
  const m=data.members.find(m=>m.id===c.member_id && !m.archived_at);
- return !!m && m.whatsapp_consent && !!m.whatsapp && normalizePhone(m.whatsapp)!==null && balance(c,data)>0 && !data.reminders.some(r=>r.membership_id===c.id);
+ return !!m && m.whatsapp_consent && !!m.whatsapp && normalizePhone(m.whatsapp)!==null && !isDemoWhatsAppNumber(m.whatsapp) && balance(c,data)>0 && !data.reminders.some(r=>r.membership_id===c.id);
 }
 export function autoReminderEligible(c:Membership,data:GymData) {
- const member=data.members.find(m=>m.id===c.member_id);
- const phone=member?.whatsapp?normalizePhone(member.whatsapp):null;
- // The demo seed uses the reserved North American fictional 555-0100–0199 range.
- return c.start_date<=data.today && eligible(c,data) && !!phone && !/^120255501\d{2}$/.test(phone);
+ return c.start_date<=data.today && eligible(c,data);
 }
 export function feeReminderText(c:Membership,data:GymData) {
  const member=data.members.find(m=>m.id===c.member_id);

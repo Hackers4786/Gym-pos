@@ -26,8 +26,8 @@ const plans=[
 plans.forEach(p=>write("plan",p));
 const names=["Ayesha Khan","Hamza Ali","Sara Ahmed","Usman Malik","Zoya Shah","Bilal Hussain","Hira Farooq","Daniyal Iqbal","Noor Siddiqui","Ali Raza","Mahnoor Aslam","Ahmed Riaz","Fatima Tariq","Saad Akram","Mariam Hassan","Omar Javed","Anum Sheikh","Hassan Mir","Sana Qureshi","Zain Abbas","Laiba Noor","Asad Latif","Iqra Saeed","Faisal Shah","Amna Nadeem","Rehan Tariq","Mehak Ali","Taha Zafar"];
 names.forEach((name,i)=>write("member",{
- name,phone:"+120255501"+String(100+i).padStart(2,"0"),
- whatsapp:"+120255501"+String(100+i).padStart(2,"0"),
+ name,phone:"+120255501"+String(i).padStart(2,"0"),
+ whatsapp:"+120255501"+String(i).padStart(2,"0"),
  whatsapp_consent:i%4!==0,photo_url:"",registered_on:shiftDay(today,-(i*3+1))
 }));
 let data=localLoadData(gym);

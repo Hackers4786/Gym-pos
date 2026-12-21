@@ -53,7 +53,7 @@ export function localLoadData(gym:GymData["gym"]):GymData {
  const members=rows("SELECT * FROM members WHERE gym_id=? ORDER BY member_code").map(r=>({...r,whatsapp_consent:!!r.whatsapp_consent}));
  const plans=rows("SELECT id,name,duration_months,duration_days,price_cents/100.0 AS price,description,active FROM plans WHERE gym_id=?").map(r=>({...r,active:!!r.active}));
  const memberships=rows("SELECT id,member_id,plan_id,start_date,end_date,fee_cents/100.0 AS fee,discount_cents/100.0 AS discount,created_at FROM memberships WHERE gym_id=?");
- const payments=rows("SELECT id,membership_id,amount_cents/100.0 AS amount,method,paid_on,reference,created_at FROM payments WHERE gym_id=?");
+ const payments=rows("SELECT id,membership_id,amount_cents/100.0 AS amount,method,paid_on,reference,created_at,request_id FROM payments WHERE gym_id=?");
  const attendance=rows("SELECT id,member_id,checked_in,checked_out FROM attendance WHERE gym_id=?");
  const expenses=rows("SELECT id,category,amount_cents/100.0 AS amount,expense_date,description FROM expenses WHERE gym_id=?");
  const reminders=rows("SELECT id,membership_id,sent_at FROM reminders WHERE gym_id=?");

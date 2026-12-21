@@ -2,6 +2,8 @@
 
 For deployment instructions, see [Deploy on Render](./DEPLOY_RENDER.md).
 
+For scanner integration, see [Fingerprint attendance setup](./FINGERPRINT_SETUP.md). A compatible device and vendor SDK adapter are required.
+
 A single-owner gym operations application built with Next.js App Router, React, TypeScript and Tailwind CSS. It supports a custom Node.js backend with SQLite, or the optional Supabase Auth and PostgreSQL integration. The UI includes a responsive dashboard, member directory, plans, billing cycles, payments and receipts, attendance, expenses, reports and manual WhatsApp reminders.
 
 ## Custom backend setup
@@ -74,7 +76,7 @@ On the server, install Edge or Chrome. The app detects common Windows and Linux 
 
 The session is stored in .data/whatsapp by default. GYM_WHATSAPP_DATA_PATH can point to another private persistent directory. Restrict access to it because it contains linked-device credentials. The server restores saved links and retries after browser interruptions. Log out WhatsApp removes the local link. WhatsApp can revoke a linked device or require a new QR scan. The message composer stays visible while disconnected and sending resumes when connected.
 
-The QR browser runs in a separate local worker so Next.js development reloads do not close it. The worker listens only on 127.0.0.1:38642 and uses a private key in the WhatsApp data directory. Set GYM_WHATSAPP_WORKER_PORT to change the port. Run npm run whatsapp:stop to stop the worker while preserving the linked session. The worker writes sanitized lifecycle errors to worker.log in its private data directory.
+The QR browser runs in a separate local worker so Next.js development reloads do not close it. The worker listens only on 127.0.0.1 and uses a private key in the WhatsApp data directory. It defaults to port 38642 and stores an alternate port in worker.port if another service occupies the default. Set GYM_WHATSAPP_WORKER_PORT to choose a fixed free port. Run npm run whatsapp:stop to stop the worker while preserving the linked session. The worker writes sanitized lifecycle errors to worker.log in its private data directory.
 
 Owners can send messages from the composer or enable automatic fee reminders for the current browser tab. Automatic reminders require an unpaid cycle and consent, exclude demo numbers, and run while the reminders page is open. Custom messages require an opted-in member and confirmation that the member agreed to the message. The outbox displays available status updates. A failed or unknown attempt must be checked in WhatsApp before clearing it for another try. The original click-to-chat workflow remains available.
 
