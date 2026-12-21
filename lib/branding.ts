@@ -1,1 +1,1 @@
-export const COMPANY_NAME="Hackershub.compeny.com";
+export const COMPANY_NAME="Hackershub.company.com";

@@ -204,7 +204,10 @@ export function startWa(gym:string) {
  }).catch(e=>{
   clearTimers();trace("initializeFailed",e);
   if(sessions.get(gym)!==s)return;
-  s.phase="error";s.qr=null;s.message="WhatsApp Web failed to start. Check Chrome and network access.";
+  s.phase="error";s.qr=null;
+  s.message=e instanceof Error&&/browser is already running/i.test(e.message)
+   ?"The saved WhatsApp browser profile is open in another Chrome or POS process. Close that process, then reconnect. The saved login is kept."
+   :"WhatsApp Web failed to start. Check Chrome and network access.";
   void closeClient(client);
  });
  return waStatus(gym);

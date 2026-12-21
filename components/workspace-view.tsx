@@ -73,7 +73,8 @@ export default function WorkspaceView({section,data,preview=false}:{section:stri
   headings=["Member","Billing cycle","Amount due","WhatsApp","Actions"];
   rows=data.memberships.filter(c=>eligible(c,data)&&memberName(c.member_id).toLowerCase().includes(search.toLowerCase())).map(c=>{
    const href=reminderLink(c,data);
-   return {id:c.id,cells:[person(c.member_id),c.start_date,cash(balance(c,data)),"+"+(member(c.member_id)?.whatsapp??""),<div className="row-actions" key="a">
+   const whatsappNumber=member(c.member_id)?.whatsapp??"";
+   return {id:c.id,cells:[person(c.member_id),c.start_date,cash(balance(c,data)),whatsappNumber?(whatsappNumber.startsWith("+")?whatsappNumber:"+"+whatsappNumber):"—",<div className="row-actions" key="a">
     {href?<a className="secondary small" href={href} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(prev=>new Set(prev).add(c.id))}><MessageCircle size={15}/> Open WhatsApp</a>:<button className="secondary small" disabled><MessageCircle size={15}/> Open WhatsApp</button>}
     <button className="secondary small" disabled={!opened.has(c.id)||preview} title="Open WhatsApp and send the message manually first" onClick={()=>open("reminder",c.id)}><Check size={15}/> Confirm sent</button>
    </div>]};

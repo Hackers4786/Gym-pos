@@ -80,6 +80,7 @@ export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview
    .catch(()=>setNotice("Could not refresh QR. Try Generate new QR."));
  },[preview,state?.phase,state?.qrAgeMs]);
  const outbox=state?.outbox??[];
+ const browserProfileBusy=/browser profile is open in another Chrome or POS process/i.test(state?.message??"");
  const cycles=data.memberships.filter(c=>eligible(c,data)&&!outbox.some(o=>o.cycle_id===c.id));
  const members=data.members.filter(m=>!m.archived_at&&m.whatsapp_consent&&m.whatsapp&&normalizePhone(m.whatsapp)&&!isDemoWhatsAppNumber(m.whatsapp));
  const connected=state?.phase==="connected";
@@ -159,7 +160,7 @@ export default function WhatsAppPanel({data,preview=false}:{data:GymData;preview
  <div className="connection-line"><button className="secondary" disabled={busy} onClick={freshQr}>Generate new QR</button><button className="secondary" disabled={busy} onClick={cancelConnection}>Cancel connection</button></div></div>:
  state?.phase==="connecting"?<div className="connection-line"><span>{state.linked?"Restoring saved WhatsApp link…":"Starting WhatsApp Web…"}</span><button className="secondary small" disabled={busy} onClick={state.linked?disconnect:cancelConnection}>{state.linked?"Log out WhatsApp":"Cancel"}</button></div>:
  <div className="stack connect-controls">
- {state?.phase==="error"||state?.phase==="disconnected"?<><p className="notice">{state.linked?"Saved login is kept and will reconnect automatically. "+state.message:"No saved WhatsApp login is active. Scan a new QR and keep this page open until it says Connected. "+state.message}</p>{state.linked&&<button className="secondary" disabled={busy} onClick={reconnect}>Reconnect saved session</button>}<button className="secondary" disabled={busy} onClick={resetAndScan}>Start fresh QR</button>{state.linked&&<button className="secondary" disabled={busy} onClick={disconnect}>Log out WhatsApp</button>}</>:<>
+ {state?.phase==="error"||state?.phase==="disconnected"?<><p className="notice">{state.linked?"Saved login is kept and will reconnect automatically. "+state.message:"No saved WhatsApp login is active. Scan a new QR and keep this page open until it says Connected. "+state.message}</p>{browserProfileBusy?<button className="secondary" disabled={busy} onClick={reconnect}>Retry after closing the other POS process</button>:<>{state.linked&&<button className="secondary" disabled={busy} onClick={reconnect}>Reconnect saved session</button>}<button className="secondary" disabled={busy} onClick={resetAndScan}>Start fresh QR</button></>}{state.linked&&!browserProfileBusy&&<button className="secondary" disabled={busy} onClick={disconnect}>Log out WhatsApp</button>}</>:<>
  <label className="check"><input type="checkbox" checked={risk} onChange={e=>setRisk(e.target.checked)}/> I understand the unofficial connection may put my account at risk.</label>
  <button className="primary" disabled={!risk||busy} onClick={connect}>Connect WhatsApp with QR</button></>}
  </div>}

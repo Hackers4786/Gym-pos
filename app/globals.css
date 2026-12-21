@@ -83,6 +83,7 @@ td{padding:13px 16px;border-top:1px solid #e8edef;font-size:13px}tbody tr:hover{
 input,select,textarea{border:1px solid #d4dfe4;border-radius:9px;background:white;color:var(--ink);padding:9px 11px;min-width:0;width:100%}
 select{width:auto}textarea{resize:vertical;min-height:76px}
 label{display:flex;flex-direction:column;gap:5px;font-weight:620;font-size:13px}
+.phone-prefix-input{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}.phone-prefix-input:focus-within{border-color:#76b9ab;box-shadow:0 0 0 3px #42b7a022}.phone-prefix-input>span{padding:9px 11px;border-right:1px solid var(--line);font-weight:700}.phone-prefix-input input{flex:1;min-width:0;border:0;border-radius:0;outline:none!important;box-shadow:none!important}
 .stack{display:flex;flex-direction:column;gap:15px}.form-grid,.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .check{display:flex;flex-direction:row;align-items:center;gap:9px;font-weight:500}.check input{width:auto}
 .modal-backdrop{position:fixed;inset:0;background:#0d202b80;display:flex;align-items:center;justify-content:center;z-index:40;padding:18px}
