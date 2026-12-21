@@ -9,7 +9,6 @@
     "postinstall": "node scripts/patch-whatsapp-web.cjs",
     "typecheck": "tsc --noEmit",
     "owner:create": "node --experimental-strip-types scripts/create-owner.ts",
-    "demo:seed": "node --experimental-strip-types scripts/seed-demo.ts",
     "whatsapp:stop": "node --experimental-strip-types scripts/whatsapp-stop.ts",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },

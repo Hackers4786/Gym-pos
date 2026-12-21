@@ -10,6 +10,8 @@ const categories=["Rent","Electricity","Salaries","Equipment","Maintenance","Cle
 export default function Editor({kind,record,data,close,done,onReceipt}:Props) {
  const m=data.members.find(m=>m.id===record), p=data.plans.find(p=>p.id===record), e=data.expenses.find(e=>e.id===record);
  const [selected,setSelected]=useState(record??""); const [busy,setBusy]=useState(false);
+ const [showAllAttendance,setShowAllAttendance]=useState(false);
+ const [historyYear,setHistoryYear]=useState("all"); const [historyMonth,setHistoryMonth]=useState("all");
  const [requestId]=useState(()=>crypto.randomUUID());
  const [duration,setDuration]=useState(p?.duration_days?"days":"months");
  const [planMode,setPlanMode]=useState(data.plans.some(p=>p.active)?"existing":"custom");
@@ -61,20 +63,36 @@ export default function Editor({kind,record,data,close,done,onReceipt}:Props) {
   const remindersFor=data.reminders.filter(r=>cycleIds.has(r.membership_id));
   const dateLabel=(day:string)=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeZone:"UTC"}).format(new Date(day+"T12:00:00Z"));
   const timeLabel=(instant:string)=>new Intl.DateTimeFormat("en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:data.gym.timezone}).format(new Date(instant));
+  const localMonth=(instant:string)=>{
+   const parts=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",timeZone:data.gym.timezone}).formatToParts(new Date(instant));
+   return `${parts.find(p=>p.type==="year")?.value}-${parts.find(p=>p.type==="month")?.value}`;
+  };
+  const years=[...new Set(visits.map(v=>localMonth(v.checked_in).slice(0,4)))].sort((a,b)=>b.localeCompare(a));
+  const monthNames=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const filteredVisits=visits.filter(v=>{
+   const key=localMonth(v.checked_in);
+   return (historyYear==="all"||key.slice(0,4)===historyYear)&&(historyMonth==="all"||key.slice(5,7)===historyMonth);
+  });
   const history:MemberHistoryEntry[]=[
    {id:"registered",sort:new Date(m.registered_on+"T12:00:00Z").getTime(),when:dateLabel(m.registered_on),type:"Member",title:"Joined the gym",detail:"Member profile created · #"+m.member_code},
    ...cyclesFor.map(c=>({id:"membership:"+c.id,sort:new Date(c.start_date+"T12:00:00Z").getTime(),when:dateLabel(c.start_date),type:"Membership",title:"Membership period",detail:(data.plans.find(p=>p.id===c.plan_id)?.name??"Plan")+" · "+c.start_date+" to "+c.end_date+" · Fee "+cash(c.fee)+(c.discount?" · Discount "+cash(c.discount):"")})),
    ...paymentsFor.map(p=>{const c=cyclesFor.find(c=>c.id===p.membership_id);return {id:"payment:"+p.id,sort:new Date(p.paid_on+"T12:00:00Z").getTime(),when:dateLabel(p.paid_on),type:"Payment",title:"Fee payment received · "+p.method,detail:(c?"Billing period "+c.start_date+" to "+c.end_date:"Membership payment")+(p.reference?" · Reference "+p.reference:""),amount:p.amount,payment:p};}),
-   ...visits.map(a=>({id:"attendance:"+a.id,sort:new Date(a.checked_in).getTime(),when:timeLabel(a.checked_in),type:"Attendance",title:"Gym visit",detail:"Checked in"+(a.checked_out?" · Checked out "+timeLabel(a.checked_out):" · Check-out not recorded")})),
    ...remindersFor.map(r=>({id:"reminder:"+r.id,sort:new Date(r.sent_at).getTime(),when:timeLabel(r.sent_at),type:"Reminder",title:"Fee reminder recorded",detail:"Billing period "+(cyclesFor.find(c=>c.id===r.membership_id)?.start_date??"—")})),
    ...(m.archived_at?[{id:"archived",sort:new Date(m.archived_at).getTime(),when:timeLabel(m.archived_at),type:"Member",title:"Member archived",detail:"Membership, payment and attendance history is retained."}]:[])
   ].sort((a,b)=>b.sort-a.sort);
   const outstanding=cyclesFor.reduce((sum,c)=>sum+balance(c,data),0);
   const totalPaid=paymentsFor.reduce((sum,p)=>sum+Number(p.amount),0);
-  return <Modal title="Member history" onClose={close} wide><div className="profile-title"><span className="initial large">{m.name.charAt(0)}</span><div><h2>{m.name}</h2><p>Member #{m.member_code} · Joined {dateLabel(m.registered_on)}</p></div><Pill value={m.archived_at?"Archived":memberStatus(m.id,data)}/></div>
+  return <Modal title="Member profile" onClose={close} wide><div className="profile-title"><span className="initial large">{m.name.charAt(0)}</span><div><h2>{m.name}</h2><p>Member #{m.member_code} · Joined {dateLabel(m.registered_on)}</p></div><Pill value={m.archived_at?"Archived":memberStatus(m.id,data)}/></div>
   <div className="profile-stats"><div><small>Membership periods</small><strong>{cyclesFor.length}</strong></div><div><small>Total paid</small><strong>{cash(totalPaid)}</strong></div><div><small>Outstanding</small><strong>{cash(outstanding)}</strong></div><div><small>Gym visits</small><strong>{visits.length}</strong></div></div>
   <div className="detail-grid profile-contact"><div><small>Phone</small><strong>{m.phone}</strong></div><div><small>WhatsApp</small><strong>{m.whatsapp??"Not provided"}</strong></div><div><small>Reminder consent</small><strong>{m.whatsapp_consent?"Opted in":"Not opted in"}</strong></div><div><small>Member since</small><strong>{dateLabel(m.registered_on)}</strong></div></div>
-  <div className="profile-history-head"><div><h3>Complete activity history</h3><p className="muted">Memberships, payments, visits and recorded reminders from the join date onward.</p></div><span className="record-count">{history.length} records</span></div>
+  <div className="profile-history-head"><div><h3>Recent attendance</h3><p className="muted">Latest {Math.min(visits.length,5)} gym visits.</p></div><span className="record-count">{visits.length} total visits</span></div>
+  {visits.length?<div className="profile-history">{visits.slice(0,5).map(a=><article className="history-entry" key={a.id}><div className="history-entry-top"><span className="history-kind">Attendance</span><time>{timeLabel(a.checked_in)}</time></div><strong>Gym visit</strong><p>Checked in · {a.checked_out?"Checked out "+timeLabel(a.checked_out):"Check-out not recorded"}</p></article>)}</div>:<p className="muted">No attendance has been recorded for this member yet.</p>}
+  {visits.length>0&&<button type="button" className="secondary attendance-history-toggle" onClick={()=>setShowAllAttendance(v=>!v)}>{showAllAttendance?"Hide all day history":"View all day history"}</button>}
+  {showAllAttendance&&<section className="attendance-history" aria-label="Full attendance history"><div className="profile-history-head"><div><h3>Day-wise attendance history</h3><p className="muted">Choose a year and month to review visits.</p></div><span className="record-count">{filteredVisits.length} visits</span></div>
+   <div className="attendance-filters"><label>Year<select value={historyYear} onChange={e=>setHistoryYear(e.target.value)}><option value="all">All years</option>{years.map(year=><option key={year} value={year}>{year}</option>)}</select></label><label>Month<select value={historyMonth} onChange={e=>setHistoryMonth(e.target.value)}><option value="all">All months</option>{monthNames.map((month,index)=><option key={month} value={String(index+1).padStart(2,"0")}>{month}</option>)}</select></label></div>
+   {filteredVisits.length?<div className="profile-history">{filteredVisits.map(a=><article className="history-entry" key={a.id}><div className="history-entry-top"><span className="history-kind">Attendance</span><time>{timeLabel(a.checked_in)}</time></div><strong>Gym visit</strong><p>Checked in · {a.checked_out?"Checked out "+timeLabel(a.checked_out):"Check-out not recorded"}</p></article>)}</div>:<p className="muted">No attendance visits were recorded for this month and year.</p>}
+  </section>}
+  <div className="profile-history-head"><div><h3>Membership, payment and reminder history</h3><p className="muted">Recorded activity from the member’s join date onward.</p></div><span className="record-count">{history.length} records</span></div>
   {history.length?<div className="profile-history">{history.map(event=><article className="history-entry" key={event.id}><div className="history-entry-top"><span className="history-kind">{event.type}</span><time>{event.when}</time></div><strong>{event.title}</strong><p>{event.detail}</p>{event.amount!==undefined&&<b>{cash(event.amount)}</b>}{event.payment&&<button className="secondary small history-receipt" onClick={()=>onReceipt(event.payment!)}>View receipt</button>}</article>)}</div>:<p className="muted">No history has been recorded for this member yet.</p>}
   <div className="modal-actions"><button className="secondary" onClick={close}>Close</button></div></Modal>;
  }
