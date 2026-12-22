@@ -1,0 +1,16 @@
+{
+  "name": "pulse-gym-backup-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Authenticated backup API for local Pulse Gym POS installations",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "dependencies": {
+    "mongodb": "^8.0.0"
+  }
+}

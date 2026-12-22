@@ -13,6 +13,7 @@ import PaymentQueue from "./payment-queue";
 import PaymentReceipt from "./payment-receipt";
 import BulkReminders from "./bulk-reminders";
 import FingerprintSetup from "./fingerprint-setup";
+import CloudBackupSettings from "./cloud-backup-settings";
 type Row={id:string;cells:React.ReactNode[]};
 export default function WorkspaceView({section,data,preview=false}:{section:string;data:GymData;preview?:boolean}) {
  const [editor,setEditor]=useState<{kind:string;id?:string}|null>(null);
@@ -85,7 +86,7 @@ export default function WorkspaceView({section,data,preview=false}:{section:stri
  {section==="dashboard"?<Dashboard data={data} open={open} preview={preview}/>:<>
  <div className="page-heading"><div><div className="eyebrow">GYM WORKSPACE</div><h1>{title?.[0]}</h1><p>{title?.[1]}</p></div>
  {title?.[2]&&<button className="primary" onClick={()=>open(title[3]!)}><Plus size={18}/>{title[2]}</button>}</div>
- {section==="reports"?<Reports data={data}/>:section==="settings"?<div className="panel"><div className="panel-head"><h2>Workspace details</h2></div><div className="detail-grid"><div><small>Gym name</small><strong>{data.gym.name}</strong></div><div><small>Currency</small><strong>{data.gym.currency}</strong></div><div><small>Time zone</small><strong>{data.gym.timezone}</strong></div><div><small>Gym ID</small><strong>{data.gym.id}</strong></div></div></div>:<>
+ {section==="reports"?<Reports data={data}/>:section==="settings"?<><div className="panel"><div className="panel-head"><h2>Workspace details</h2></div><div className="detail-grid"><div><small>Gym name</small><strong>{data.gym.name}</strong></div><div><small>Currency</small><strong>{data.gym.currency}</strong></div><div><small>Time zone</small><strong>{data.gym.timezone}</strong></div><div><small>Gym ID</small><strong>{data.gym.id}</strong></div></div></div><CloudBackupSettings gymId={data.gym.id}/></>:<>
  {section==="reminders"&&<><WhatsAppPanel data={data} preview={preview}/><div className="notice"><strong>Manual click-to-chat option</strong><p>Open WhatsApp, press Send there, then confirm sent here. This app cannot verify delivery for click-to-chat messages.</p></div></>}
  {section==="payments"&&<><PaymentQueue data={data} open={open} preview={preview}/><h2 className="history-heading">Payment history and receipts</h2></>}
  {section==="attendance"&&!preview&&<FingerprintSetup/>}

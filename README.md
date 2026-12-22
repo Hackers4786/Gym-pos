@@ -1,5 +1,11 @@
 # Pulse Gym Workspace
 
+## Windows desktop installer
+
+Run `npm run build:installer` on Windows to build the self-extracting setup app. The build host needs the Windows .NET Framework 4.x C# compiler. The generated `Pulse-Gym-POS-Setup-1.0.0.exe` is saved in `release/`. The app bundles Electron and the production Next.js server, so the customer does not need to install Node.js or run a terminal command; the setup launcher uses the Windows .NET Framework and PowerShell included with supported Windows versions.
+
+The first launch asks for the gym name, owner email and password. Local data is stored under `%LOCALAPPDATA%\Hackershub\Gym POS\data`, and the WhatsApp linked-device session is stored under `%LOCALAPPDATA%\Hackershub\Gym POS\whatsapp`. Chrome or Microsoft Edge must be installed for the current WhatsApp Web worker. Uninstalling the app keeps this data folder so the owner can reinstall without losing records. Make a separate backup before moving the POS to another laptop. The installer is unsigned, so Windows may show its standard unknown-publisher warning until the company code-signing certificate is added.
+
 For deployment instructions, see [Deploy on Render](./DEPLOY_RENDER.md).
 
 For scanner integration, see [Fingerprint attendance setup](./FINGERPRINT_SETUP.md). A compatible device and vendor SDK adapter are required.

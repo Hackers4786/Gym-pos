@@ -53,6 +53,9 @@ export function transaction<T>(fn:()=>T):T {
  const db=database();db.exec("BEGIN IMMEDIATE");
  try{const result=fn();db.exec("COMMIT");return result;}catch(e){db.exec("ROLLBACK");throw e;}
 }
+export function ownerExists() {
+ return !!database().prepare("SELECT 1 FROM owners LIMIT 1").get();
+}
 export const uid=()=>randomUUID();
 export const now=()=>new Date().toISOString();
 const tokenHash=(token:string)=>createHash("sha256").update(token).digest("hex");
@@ -70,6 +73,7 @@ export async function createOwner(email:string,password:string,name:string) {
  const salt=randomBytes(32).toString("hex"),hash=await hashPassword(password,salt),gym=uid(),owner=uid();
  transaction(()=>{
   const db=database();
+  if(db.prepare("SELECT 1 FROM owners LIMIT 1").get())throw new Error("An owner account already exists.");
   db.prepare("INSERT INTO gyms VALUES (?,?,?,?,?)").run(gym,name,"PKR","Asia/Karachi",now());
   db.prepare("INSERT INTO owners VALUES (?,?,?,?,?)").run(owner,email,hash,salt,gym);
  });

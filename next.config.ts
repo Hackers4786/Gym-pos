@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
+  ...(process.env.GYM_DESKTOP_BUILD === "1" ? { output: "standalone" as const } : {}),
   poweredByHeader: false,
   serverExternalPackages: ["whatsapp-web.js", "qrcode"],
   async headers() {

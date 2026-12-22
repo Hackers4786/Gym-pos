@@ -7,7 +7,7 @@ import { ownerContext, loadData, workspaceOwner } from "./data";
 import { id, member, plan, expense, membership, payment, settings, assignment } from "./validation";
 import type { Result } from "./types";
 import { localEnabled } from "./backend-mode";
-import { authenticate } from "./local/core";
+import { authenticate, createOwner, ownerExists } from "./local/core";
 import { localOwner, setLocalSession, clearLocalSession } from "./local/auth";
 import { localMutate } from "./local/service";
 
@@ -24,6 +24,22 @@ export async function login(_prev:Result,form:FormData):Promise<Result> {
  const client=await supabase();
  const {error}=await client.auth.signInWithPassword(parsed.data);
  if(error) return {ok:false,message:"Sign-in failed. Check your credentials."};
+ redirect("/dashboard");
+}
+export async function setupOwner(_prev:Result,form:FormData):Promise<Result> {
+ if(!localEnabled())return {ok:false,message:"Owner setup is only available for the local POS."};
+ if(ownerExists())return {ok:false,message:"The owner account is already set up. Please sign in."};
+ const parsed=z.object({email:z.email(),name:z.string().trim().min(1).max(120),password:z.string().min(12).max(256),confirm:z.string()})
+  .refine(v=>v.password===v.confirm,{path:["confirm"],message:"Passwords do not match."}).safeParse(Object.fromEntries(form));
+ if(!parsed.success)return {ok:false,message:parsed.error.issues[0]?.message||"Check the setup fields."};
+ try {
+  await createOwner(parsed.data.email,parsed.data.password,parsed.data.name);
+ } catch(e) {
+  return {ok:false,message:e instanceof Error?e.message:"Owner setup could not be completed."};
+ }
+ const token=await authenticate(parsed.data.email,parsed.data.password);
+ if(!token)return {ok:false,message:"The account was created. Please sign in with your new password."};
+ await setLocalSession(token);
  redirect("/dashboard");
 }
 export async function logout() {
