@@ -3,7 +3,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { supabase, configured } from "./supabase/server";
-import { ownerContext, loadData, workspaceOwner } from "./data";
+import { ownerContext, platformAdminContext, loadData, workspaceOwner } from "./data";
 import { id, member, plan, expense, membership, payment, settings, assignment } from "./validation";
 import type { Result } from "./types";
 import { localEnabled } from "./backend-mode";
@@ -25,6 +25,21 @@ export async function login(_prev:Result,form:FormData):Promise<Result> {
  const {error}=await client.auth.signInWithPassword(parsed.data);
  if(error) return {ok:false,message:"Sign-in failed. Check your credentials."};
  redirect("/dashboard");
+}
+export async function signupGym(_prev:Result,form:FormData):Promise<Result> {
+ if(localEnabled()||!configured())return {ok:false,message:"Gym signup is available on the Supabase SaaS app."};
+ const parsed=z.object({
+  gym_name:z.string().trim().min(1).max(120),owner_phone:z.string().trim().min(8).max(32),
+  email:z.email(),password:z.string().min(12).max(256),confirm:z.string(),
+  plan_slug:z.enum(["starter","growth","business"])
+ }).refine(v=>v.password===v.confirm,{path:["confirm"],message:"Passwords do not match."}).safeParse(Object.fromEntries(form));
+ if(!parsed.success)return {ok:false,message:parsed.error.issues[0]?.message||"Check the signup fields."};
+ const {gym_name,owner_phone,email,password,plan_slug}=parsed.data;
+ const client=await supabase();
+ const {data,error}=await client.auth.signUp({email,password,options:{data:{gym_name,owner_phone,plan_slug}}});
+ if(error)return {ok:false,message:/already registered/i.test(error.message)?"This email already has an account. Sign in instead.":"Signup could not be completed. Check the fields and try again."};
+ if(data.session)redirect("/billing");
+ return {ok:true,message:"Account created. Check your email to confirm it, then sign in to view subscription status."};
 }
 export async function setupOwner(_prev:Result,form:FormData):Promise<Result> {
  if(!localEnabled())return {ok:false,message:"Owner setup is only available for the local POS."};
@@ -59,10 +74,32 @@ export async function fingerprintSetupStatus() {
   (localEnabled()||!!process.env.SUPABASE_SERVICE_ROLE_KEY);
  return {configured};
 }
+export async function adminCreateGym(_prev:Result,form:FormData):Promise<Result> {
+ const {client}=await platformAdminContext();
+ const parsed=z.object({email:z.email(),name:z.string().trim().min(1).max(120),phone:z.string().trim().min(8).max(32),plan:z.enum(["starter","growth","business"])}).safeParse(Object.fromEntries(form));
+ if(!parsed.success)return {ok:false,message:parsed.error.issues[0]?.message||"Check the gym fields."};
+ const {data,error}=await client.rpc("admin_create_gym",{owner_email:parsed.data.email,gym_name:parsed.data.name,owner_phone:parsed.data.phone,plan_choice:parsed.data.plan});
+ if(error)return {ok:false,message:error.message.includes("Create the owner account first")?"The owner must sign up first, then you can add their gym.":error.message.includes("already has a gym")?"This owner already has a gym.":"Could not create the gym. Check the owner email and database migration."};
+ revalidatePath("/admin");
+ return {ok:true,message:`Gym created (${String(data).slice(0,8)}…). The subscription is awaiting payment verification.`};
+}
+export async function adminSetSubscription(_prev:Result,form:FormData):Promise<Result> {
+ const {client}=await platformAdminContext();
+ const parsed=z.object({gym_id:id,plan:z.enum(["starter","growth","business"]),status:z.enum(["pending_payment","active","suspended","cancelled"]),period_start:z.string().optional(),period_end:z.string().optional(),amount:z.string().optional(),reference:z.string().max(160).optional()}).safeParse(Object.fromEntries(form));
+ if(!parsed.success)return {ok:false,message:parsed.error.issues[0]?.message||"Check the subscription fields."};
+ const amount=parsed.data.amount?Number(parsed.data.amount):null;
+ if(amount!==null&&(!Number.isFinite(amount)||amount<0))return {ok:false,message:"Payment amount must be a non-negative number."};
+ const start=parsed.data.period_start||null,end=parsed.data.period_end||null;
+ if(parsed.data.status==="active"&&(!start||!end||end<start))return {ok:false,message:"An active subscription needs a valid start and end date."};
+ const {error}=await client.rpc("admin_set_subscription",{gym:parsed.data.gym_id,plan_choice:parsed.data.plan,next_status:parsed.data.status,period_start:start,period_end:end,amount_pkr:amount,reference:parsed.data.reference||null});
+ if(error)return {ok:false,message:error.message.includes("Access denied")?"Super admin access is required.":"Subscription update failed. Check the gym and billing dates."};
+ revalidatePath("/admin");
+ return {ok:true,message:parsed.data.status==="active"?"Payment verified. The gym is active through the billing period and four-day grace window.":"Subscription status updated."};
+}
 const cleanError=(e:{message?:string})=>{
  const m=e.message||"";
  if(/duplicate key/i.test(m)) return "This record already exists or has already been recorded.";
- if(/overlap|exceeds|not found|eligible|Already paid|Access denied|Invalid start|Request ID/i.test(m)) return m;
+ if(/overlap|exceeds|not found|eligible|Already paid|Access denied|Invalid start|Request ID|Plan member limit|Attendance is not included|Active gym subscription/i.test(m)) return m;
  return "The database could not complete this action. Check your connection and try again.";
 };
 export async function mutate(kind:string,input:unknown):Promise<Result> {
@@ -75,6 +112,8 @@ export async function mutate(kind:string,input:unknown):Promise<Result> {
  const {client,gym}=await ownerContext();
  try {
   let error:{message:string}|null=null;
+  if((kind==="checkin"||kind==="checkout")&&!gym.subscription.plan.attendance_enabled)
+   return {ok:false,message:"Attendance is included from the Growth plan."};
   if(kind==="assignment") {
    const v=assignment.parse(input);
    const res=await client.rpc("save_enrollment",{g:gym.id,payload:v});error=res.error;
@@ -82,6 +121,11 @@ export async function mutate(kind:string,input:unknown):Promise<Result> {
    const res=await client.rpc("stop_renewal",{g:gym.id,m:id.parse(input)});error=res.error;
   } else if(kind==="member") {
    const v=member.parse(input); const {id:record,...fields}=v;
+   if(!record) {
+    const {count,error:countError}=await client.from("members").select("id",{count:"exact",head:true}).eq("gym_id",gym.id).is("archived_at",null);
+    if(countError)return {ok:false,message:"Could not check the member limit."};
+    if((count??0)>=gym.subscription.plan.max_members)return {ok:false,message:`Your ${gym.subscription.plan.name} plan allows up to ${gym.subscription.plan.max_members} active members.`};
+   }
    const q=record?client.from("members").update(fields).eq("gym_id",gym.id).eq("id",record).is("archived_at",null):client.from("members").insert({...fields,gym_id:gym.id});
    const res=await q.select("id").single(); error=res.error;
   } else if(kind==="archive") {

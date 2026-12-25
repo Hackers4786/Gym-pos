@@ -82,6 +82,7 @@ export default function WorkspaceView({section,data,preview=false}:{section:stri
   });
  }
  const title=titles[section];
+ if(section==="attendance"&&data.gym.subscription&&!data.gym.subscription.plan.attendance_enabled)return <div className="page-heading"><div><div className="eyebrow">GROWTH PLAN FEATURE</div><h1>Attendance</h1><p>Attendance is available with the Growth plan and above.</p></div><section className="panel plan-gate"><h2>Upgrade to Growth</h2><p>Keep your member, payment and billing data. Attendance becomes available when the upgraded subscription is activated.</p><a className="primary" href="/billing">View subscription</a></section></div>;
  return <>
  {section==="dashboard"?<Dashboard data={data} open={open} preview={preview}/>:<>
  <div className="page-heading"><div><div className="eyebrow">GYM WORKSPACE</div><h1>{title?.[0]}</h1><p>{title?.[1]}</p></div>

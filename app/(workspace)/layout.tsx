@@ -6,6 +6,8 @@ export async function generateMetadata() {
 }
 export default async function Workspace({children}:{children:React.ReactNode}) {
  const {gym,user}=await workspaceOwner();
- return <Shell gymName={gym.name} email={user.email??"Owner"}>{children}</Shell>;
+ const attendanceEnabled="subscription" in gym?gym.subscription?.plan.attendance_enabled:true;
+ const planName="subscription" in gym?gym.subscription?.plan.name:undefined;
+ return <Shell gymName={gym.name} email={user.email??"Owner"} attendanceEnabled={attendanceEnabled} planName={planName}>{children}</Shell>;
 }
 

@@ -14,12 +14,37 @@ export async function ownerContext() {
  const client=await supabase();
  const {data:{user}}=await client.auth.getUser();
  if(!user) redirect("/login");
+ const {data:profile,error:profileError}=await client.from("user_profiles").select("role").eq("id",user.id).maybeSingle();
+ if(profileError) throw new Error("Apply Supabase migration 005_saas_platform.sql to enable SaaS accounts.");
+ if(profile?.role==="super_admin") redirect("/admin");
+ if(profile?.role!=="gym_owner") redirect("/login?error=unassigned");
  const {data:gym,error}=await client.from("gyms").select("id,name").eq("owner_id",user.id).limit(1).maybeSingle();
  if(error) throw new Error("Unable to load gym access.");
  if(!gym) redirect("/login?error=unassigned");
+ const {data:subscription,error:subscriptionError}=await client.from("gym_subscriptions")
+  .select("status,current_period_start,current_period_end,grace_ends_on,subscription_plans(slug,name,monthly_price_pkr,max_members,max_branches,cloud_storage_bytes,attendance_enabled)")
+  .eq("gym_id",gym.id).maybeSingle();
+ if(subscriptionError) throw new Error("Unable to load gym subscription. Apply the SaaS database migration.");
+ if(!subscription) redirect("/billing");
+ const rawPlan=subscription.subscription_plans as unknown as GymPlanRow|null;
+ if(!rawPlan) throw new Error("The subscription plan is missing. Ask the platform administrator to repair this gym's plan.");
+ const plan={...rawPlan,monthly_price_pkr:rawPlan.monthly_price_pkr===null?null:Number(rawPlan.monthly_price_pkr),max_members:Number(rawPlan.max_members),max_branches:Number(rawPlan.max_branches),cloud_storage_bytes:Number(rawPlan.cloud_storage_bytes),attendance_enabled:!!rawPlan.attendance_enabled};
+ if(subscription.status!=="active" || (subscription.grace_ends_on && subscription.grace_ends_on<dateInZone(new Date(),"Asia/Karachi"))) redirect("/billing");
  const {data:settings,error:se}=await client.from("gym_settings").select("currency,timezone").eq("gym_id",gym.id).single();
  if(se || !settings) throw new Error("Gym settings are missing. Complete the database setup.");
- return {client,gym:{...gym,...settings},user};
+ const {data:usage}=await client.from("gym_usage").select("cloud_storage_bytes").eq("gym_id",gym.id).maybeSingle();
+ return {client,gym:{...gym,...settings,subscription:{status:subscription.status,current_period_start:subscription.current_period_start,current_period_end:subscription.current_period_end,grace_ends_on:subscription.grace_ends_on,plan,cloud_storage_bytes:Number(usage?.cloud_storage_bytes??0)}},user};
+}
+type GymPlanRow={slug:string;name:string;monthly_price_pkr:number|null;max_members:number;max_branches:number;cloud_storage_bytes:number;attendance_enabled:boolean};
+export async function platformAdminContext() {
+ if(!configured()) redirect("/login");
+ const client=await supabase();
+ const {data:{user}}=await client.auth.getUser();
+ if(!user) redirect("/login");
+ const {data:profile,error}=await client.from("user_profiles").select("role,email,phone").eq("id",user.id).maybeSingle();
+ if(error) throw new Error("Apply Supabase migration 005_saas_platform.sql to enable platform administration.");
+ if(profile?.role!=="super_admin") redirect("/dashboard");
+ return {client,user,profile};
 }
 export async function loadData():Promise<GymData> {
  if(localEnabled()){const {gym}=await localOwner();return localLoadData(gym);}
